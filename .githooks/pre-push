@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if command -v gitleaks >/dev/null; then
+  gitleaks detect --no-banner --redact
+else
+  echo "gitleaks not installed; refusing to push" >&2
+  exit 1
+fi

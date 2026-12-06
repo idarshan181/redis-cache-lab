@@ -1,0 +1,38 @@
+# Tickets: Redis cache lab
+
+Vertical slices from [PLAN.md](PLAN.md), built in order. A ticket starts only when every ticket in "Blocked by" is done.
+
+How to work a ticket:
+1. Set its status to `in progress`.
+2. Write the failing tests first, then the code, until the ticket's tests and all earlier tests pass (`make test`).
+3. Commit with the ticket id in the message, e.g. `T1: read path with cache-aside miss and hit`.
+4. Set its status to `done`, fill in the commit hash, and add one line to "Notes" for anything the next ticket must know.
+
+| # | Ticket | Blocked by | Status | Commit |
+|---|---|---|---|---|
+| T0 | Scaffold | none | todo | |
+| T1 | Read path | T0 | todo | |
+| T2 | Writes | T1 | todo | |
+| T3 | TTL, settings, inspection | T1 | todo | |
+| T4 | Demos | T1 | todo | |
+| T5 | Integration tests | T2, T3, T4 | todo | |
+| T6 | Live view | T2, T3, T4 | todo | |
+
+## What each ticket delivers
+
+**T0 Scaffold.** Build `template/` and `bin/new-project.sh` exactly as `SETUP.md` steps 6–7 describe, then run `bin/new-project.sh 08 redis-cache-lab python "Redis cache lab"` from `~/Developer/system-design`. Add `server/pyproject.toml`, `server/Dockerfile`, and `postgres` + `redis` + `app` services in `compose.yaml` as PLAN.md describes. Done when `make up` starts all three healthy and a stub `GET /healthz` answers on `localhost:8008`.
+
+**T1 Read path.** `ProductCache.read()`, `PgProductStore`, `RedisCacheStore`, both fakes, `schema.sql` with the five seed products, `GET /api/products`. Tests 1–2.
+
+**T2 Writes.** `POST`, `PUT`, `DELETE /api/products`; cache-aside invalidation; write-through rewrite; SET-failure fallback to DEL; validation errors as 400 and missing ids as 404. Tests 3–5 and `test_api.py`.
+
+**T3 TTL, settings, inspection.** `POST /api/settings/ttl`, `POST /api/settings/cache-mode`, `GET` and `DELETE /api/cache` (SCAN only), `GET /api/stats`. Tests 6 and 9; the KEYS guard in the Makefile.
+
+**T4 Demos.** `POST /api/demo/stale-cache`, `/fix-stale-cache`, `/cache-stampede`. Tests 7–8.
+
+**T5 Integration tests.** `test_integration.py` passes against real Redis 7 and Postgres 18 started by testcontainers.
+
+**T6 Live view.** `/ws/live` and `viz/` built to the brief's screen spec, animations and click flow. Done when the click flow (brief steps 1–8) runs in the browser without a manual fix.
+
+## Notes
+
