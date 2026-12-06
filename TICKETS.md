@@ -10,12 +10,12 @@ How to work a ticket:
 
 | # | Ticket | Blocked by | Status | Commit |
 |---|---|---|---|---|
-| T0 | Scaffold | none | done | |
-| T1 | Read path | T0 | done | |
-| T2 | Writes | T1 | done | |
-| T3 | TTL, settings, inspection | T1 | done | |
-| T4 | Demos | T1 | done | |
-| T5 | Integration tests | T2, T3, T4 | done | |
+| T0 | Scaffold | none | done |  48d684f |
+| T1 | Read path | T0 | done |  3cf1e49 |
+| T2 | Writes | T1 | done |  db9fc77 |
+| T3 | TTL, settings, inspection | T1 | done |  a747a92 |
+| T4 | Demos | T1 | done |  2568d63 |
+| T5 | Integration tests | T2, T3, T4 | done |  e3f3f04 |
 | T6 | Live view | T2, T3, T4 | todo | |
 
 ## What each ticket delivers
@@ -36,3 +36,8 @@ How to work a ticket:
 
 ## Notes
 
+- T0: `bin/new-project.sh` escapes `&` in the test/dev commands (sed bug). Postgres schema and seed are applied by `PgProductStore.connect` at startup (`schema.sql`, idempotent).
+- T1: the meta hash (`cachelab:meta:products:all`) is written and touched inside `RedisCacheStore`, not exposed on the `CacheStore` interface.
+- T3: added `ProductCache.inspect()` and `clear()` beyond the PLAN interface; `snapshot()` returns a dict. `connections` in `/api/stats` is a constant true (a failing store call would already be a 500).
+- T4: the 150 ms delay is applied only while `stampede()` runs (`db_delay=0.15` set in `main.py`).
+- T6 hooks: `app.state.pc` is the ProductCache; `pc.snapshot()`, `await pc.inspect()` and `await pc.store.count()` give the `/ws/live` payload; static `viz/` is mounted at `/` and `VIZ_DIR` is `/srv/viz` in compose.
