@@ -16,7 +16,7 @@ How to work a ticket:
 | T3 | TTL, settings, inspection | T1 | done |  a747a92 |
 | T4 | Demos | T1 | done |  2568d63 |
 | T5 | Integration tests | T2, T3, T4 | done |  e3f3f04 |
-| T6 | Live view | T2, T3, T4 | todo | |
+| T6 | Live view | T2, T3, T4 | done |  HASH |
 
 ## What each ticket delivers
 
@@ -41,3 +41,4 @@ How to work a ticket:
 - T3: added `ProductCache.inspect()` and `clear()` beyond the PLAN interface; `snapshot()` returns a dict. `connections` in `/api/stats` is a constant true (a failing store call would already be a 500).
 - T4: the 150 ms delay is applied only while `stampede()` runs (`db_delay=0.15` set in `main.py`).
 - T6 hooks: `app.state.pc` is the ProductCache; `pc.snapshot()`, `await pc.inspect()` and `await pc.store.count()` give the `/ws/live` payload; static `viz/` is mounted at `/` and `VIZ_DIR` is `/srv/viz` in compose.
+- T6: `/ws/live` is pushed by a 1 s ticker task plus a broadcast after every non-GET `/api/*` call and `GET /api/products` (in the existing middleware). Added `websockets` via `uvicorn[standard]` (uvicorn refuses WS without it). The live payload re-reads products from Postgres each tick but restores `last_sql`, so the query log is not polluted. WS test uses `TestClient` without `with` to skip the DB lifespan. Click flow verified in headless Chromium (playwright-core, scratch script, not committed).

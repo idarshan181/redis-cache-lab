@@ -88,3 +88,14 @@ async def test_demo_endpoints(client):
     assert (await client.post("/api/demo/cache-stampede", json={"count": 0})).status_code == 400
     assert (await client.post("/api/demo/cache-stampede", json={"count": 51})).status_code == 400
     assert (await client.post("/api/demo/stale-cache", json={"product_id": 99})).status_code == 404
+
+
+def test_ws_live_sends_stats_cache_products_on_connect():
+    from starlette.testclient import TestClient
+    clock = Clock()
+    app.state.pc = ProductCache(InMemoryProductStore([Product(1, "Keyboard", Decimal("1200.00"))]),
+                                InMemoryCacheStore(clock), now=clock)
+    with TestClient(app).websocket_connect("/ws/live") as ws:  # no `with` on the client: skips the DB lifespan
+        msg = ws.receive_json()
+    assert set(msg) == {"stats", "cache", "products"}
+    assert msg["products"][0]["name"] == "Keyboard"

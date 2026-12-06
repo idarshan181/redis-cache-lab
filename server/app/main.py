@@ -1,10 +1,11 @@
+import asyncio
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from decimal import Decimal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
@@ -20,12 +21,52 @@ async def lifespan(app: FastAPI):
     store = await PgProductStore.connect(os.environ["DATABASE_URL"])
     redis = Redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
     app.state.pc = ProductCache(store, RedisCacheStore(redis), db_delay=0.15)
+    ticker = asyncio.create_task(tick())
     yield
+    ticker.cancel()
     await store.pool.close()
     await redis.aclose()
 
 
 app = FastAPI(lifespan=lifespan)
+sockets: set[WebSocket] = set()
+
+
+async def build_stats(pc) -> dict:
+    s = pc.snapshot()
+    view = await pc.inspect()
+    s["cache"]["keys"] = view["key_count"]
+    s["database"]["records"] = await pc.store.count()
+    s["connections"] = {"redis": True, "postgres": True}  # a failed call above would already be a 500
+    s["log"] = s["log"][:30]
+    return s
+
+
+async def live_payload(pc) -> dict:
+    last_sql = pc.store.last_sql
+    rows = [p.to_dict() for p in await pc.store.find_all()]
+    pc.store.last_sql = last_sql  # this peek must not show up as the app's last query
+    return {"stats": await build_stats(pc), "cache": await pc.inspect(), "products": rows}
+
+
+async def broadcast() -> None:
+    if not sockets:
+        return
+    msg = await live_payload(app.state.pc)
+    for ws in list(sockets):
+        try:
+            await ws.send_json(msg)
+        except Exception:
+            sockets.discard(ws)
+
+
+async def tick() -> None:
+    while True:
+        await asyncio.sleep(1)
+        try:
+            await broadcast()
+        except Exception:
+            pass  # a bad second must not stop the ticker
 
 
 class NewProduct(BaseModel):
@@ -75,6 +116,8 @@ async def count_api_requests(request: Request, call_next):
     response = await call_next(request)
     if request.url.path.startswith("/api/"):
         request.app.state.pc.count_request(response.status_code < 400)
+        if request.method != "GET" or request.url.path == "/api/products":
+            await broadcast()
     return response
 
 
@@ -138,14 +181,7 @@ async def clear_cache(request: Request):
 
 @app.get("/api/stats")
 async def get_stats(request: Request):
-    pc = request.app.state.pc
-    s = pc.snapshot()
-    view = await pc.inspect()
-    s["cache"]["keys"] = view["key_count"]
-    s["database"]["records"] = await pc.store.count()
-    s["connections"] = {"redis": True, "postgres": True}  # a failed call above would already be a 500
-    s["log"] = s["log"][:30]
-    return s
+    return await build_stats(request.app.state.pc)
 
 
 @app.post("/api/demo/stale-cache")
@@ -166,6 +202,20 @@ async def fix_stale_cache(request: Request):
 async def cache_stampede(request: Request, body: StampedeBody = StampedeBody()):
     r = await request.app.state.pc.stampede(body.count, body.coalesce)
     return {**r.__dict__, "elapsed_ms": round(r.elapsed_ms, 1)}
+
+
+@app.websocket("/ws/live")
+async def live(ws: WebSocket):
+    await ws.accept()
+    sockets.add(ws)
+    try:
+        await ws.send_json(await live_payload(ws.app.state.pc))
+        while True:
+            await ws.receive_text()  # we only push; this notices the disconnect
+    except WebSocketDisconnect:
+        pass
+    finally:
+        sockets.discard(ws)
 
 
 # Mounted last so it never shadows /api or /healthz.

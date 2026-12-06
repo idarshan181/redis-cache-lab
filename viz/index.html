@@ -1,1 +1,131 @@
-<!doctype html><title>Redis Cache Lab</title><h1>Redis Cache Lab</h1>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redis Cache Lab</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <h1>Redis Cache Lab</h1>
+  <p class="sub">Cache-aside · Write-through · Live PostgreSQL + Redis</p>
+</header>
+
+<section class="controls">
+  <div class="group"><span class="lbl">Cache mode</span>
+    <button data-mode="cache-aside">Cache-aside</button>
+    <button data-mode="write-through">Write-through</button></div>
+  <div class="group"><span class="lbl">TTL</span>
+    <button data-ttl="10">10 s</button><button data-ttl="30">30 s</button><button data-ttl="60">60 s</button>
+    <button id="ttl-custom-btn">Custom</button>
+    <input id="ttl-custom" type="number" min="1" max="86400" value="120" aria-label="Custom TTL seconds" hidden>
+    <button id="ttl-set" hidden>Set</button></div>
+  <div class="group"><span class="lbl">Advanced demos</span>
+    <button data-demo="stale">Stale cache</button><button data-demo="stampede">Cache stampede</button><button data-demo="lru">LRU eviction</button></div>
+  <p id="notice" role="status" aria-live="polite"></p>
+</section>
+
+<section class="flow" aria-label="Request flow">
+  <div class="nodes">
+    <span class="node" data-node="client">CLIENT</span><i>→</i>
+    <span class="node" data-node="api">API</span><i>→</i>
+    <span class="node" data-node="redis">REDIS</span><i>→</i>
+    <span class="node" data-node="postgres">POSTGRESQL</span>
+  </div>
+  <p id="flow-text">Idle</p>
+</section>
+
+<main class="cols">
+  <section class="panel" id="p-client">
+    <h2>Client / API <span id="status" class="badge">Idle</span></h2>
+    <div class="actions">
+      <button class="primary" id="b-get">GET DATA</button>
+      <button id="b-add">ADD RECORD</button>
+      <button id="b-upd">UPDATE RECORD</button>
+      <button id="b-del">DELETE RECORD</button>
+      <button id="b-reset">RESET REDIS CACHE</button>
+    </div>
+    <div id="stale-banner" class="banner" hidden>STALE CACHE DETECTED <button id="b-fix">FIX</button></div>
+    <h3>Request information</h3>
+    <dl class="info">
+      <dt>Method</dt><dd id="i-method">-</dd>
+      <dt>Endpoint</dt><dd id="i-endpoint">-</dd>
+      <dt>Status</dt><dd id="i-status">-</dd>
+      <dt>Source</dt><dd><span id="i-source" class="pill">-</span></dd>
+      <dt>Latency</dt><dd id="i-latency">-</dd>
+    </dl>
+    <h3>Request statistics</h3>
+    <div class="nums">
+      <div><b id="s-total">0</b>Total</div><div><b id="s-ok">0</b>Success</div><div><b id="s-failed">0</b>Failed</div>
+      <div><b id="s-hits">0</b>Cache hits</div><div><b id="s-misses">0</b>Cache misses</div>
+    </div>
+    <h3>Request history</h3>
+    <ul id="history" class="log"></ul>
+  </section>
+
+  <section class="panel" id="p-redis">
+    <h2>Redis cache <span class="badge conn" id="c-redis">connecting</span></h2>
+    <div id="hitmiss" class="hitmiss">-</div>
+    <div class="nums">
+      <div><b id="r-keys">0</b>Keys</div><div><b id="r-hits">0</b>Hits</div><div><b id="r-misses">0</b>Misses</div><div><b id="r-mem">-</b>Memory</div>
+    </div>
+    <div id="cards"><p id="no-cache" class="muted">No cached entries</p></div>
+  </section>
+
+  <section class="panel" id="p-postgres">
+    <h2>PostgreSQL <span class="badge conn" id="c-pg">connecting</span></h2>
+    <div class="nums">
+      <div><b id="d-records">0</b>Records</div><div><b id="d-reads">0</b>Reads</div><div><b id="d-writes">0</b>Writes</div>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>ID</th><th>Product</th><th>Price</th><th>Description</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <h3>Query log</h3>
+    <pre id="sql">-</pre>
+  </section>
+</main>
+
+<section id="advanced" class="panel adv" hidden>
+  <div id="a-stale" hidden>
+    <h2>Stale cache</h2>
+    <p>Updates PostgreSQL without touching Redis, so the next GET serves old data.</p>
+    <button id="b-stale">Simulate stale cache</button>
+    <p id="stale-out" class="muted"></p>
+  </div>
+  <div id="a-stampede" hidden>
+    <h2>Cache stampede</h2>
+    <p>20 concurrent GETs on a cold cache.</p>
+    <button id="b-st0">Without coalescing</button> <button id="b-st1">With coalescing</button>
+    <div id="st-runs" class="runs"></div>
+  </div>
+  <div id="a-lru" hidden>
+    <h2>LRU eviction <span class="pill">browser-only simulation</span></h2>
+    <label>Capacity <input id="lru-cap" type="number" min="1" max="8" value="3"></label>
+    <button id="b-lru-ins">Insert sample keys</button>
+    <button id="b-lru-acc">Access key-b</button>
+    <div id="lru-bar" class="lru" aria-live="polite"></div>
+    <p id="lru-msg" class="muted"></p>
+  </div>
+</section>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlg-form" novalidate>
+    <h2 id="dlg-title"></h2>
+    <label id="l-id">Product <select id="f-id"></select></label>
+    <label id="l-name">Name <input id="f-name" maxlength="255"></label>
+    <label id="l-price">Price <input id="f-price" type="number" step="0.01" min="0.01"></label>
+    <label id="l-desc">Description <input id="f-desc"></label>
+    <p id="dlg-hint" class="muted"></p>
+    <p id="dlg-err" class="err" role="alert"></p>
+    <div class="row">
+      <button type="button" id="f-sample">Prefill random sample</button>
+      <button type="button" id="f-cancel">Cancel</button>
+      <button type="submit" class="primary" id="f-save">Save</button>
+    </div>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

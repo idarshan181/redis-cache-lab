@@ -2,7 +2,7 @@
 name = "redis-cache-lab"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["fastapi", "uvicorn", "redis", "asyncpg"]
+dependencies = ["fastapi", "uvicorn[standard]", "redis", "asyncpg"]
 
 [project.optional-dependencies]
 test = ["pytest", "pytest-asyncio", "httpx", "testcontainers[postgres,redis]"]
