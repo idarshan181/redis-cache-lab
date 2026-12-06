@@ -1,4 +1,4 @@
-.PHONY: up down test dev scan hooks logs
+.PHONY: up down test dev scan hooks logs shots
 
 up:
 	docker compose up -d --build --wait
@@ -21,3 +21,12 @@ scan:
 
 hooks:
 	git config core.hooksPath .githooks
+
+# Design review screenshots into .impeccable/review/ (needs make up and IMPECCABLE_BROWSER).
+# Fails if any PNG there is older than the newest viz/ file.
+shots:
+	cd tools/shots && npm install --silent --no-audit --no-fund && node shots.js
+	@newest=$$(ls -t viz/*.html viz/*.css viz/*.js | head -1); \
+	stale=$$(find .impeccable/review -name '*.png' ! -newer "$$newest"); \
+	if [ -n "$$stale" ]; then echo "Older than $$newest (recapture or delete):"; echo "$$stale"; exit 1; fi; \
+	echo "All screenshots newer than $$newest"
