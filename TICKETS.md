@@ -16,7 +16,7 @@ How to work a ticket:
 | T3 | TTL, settings, inspection | T1 | done |  a747a92 |
 | T4 | Demos | T1 | done |  2568d63 |
 | T5 | Integration tests | T2, T3, T4 | done |  e3f3f04 |
-| T6 | Live view | T2, T3, T4 | done |  HASH |
+| T6 | Live view | T2, T3, T4 | done |  fffebf0 |
 
 ## What each ticket delivers
 
