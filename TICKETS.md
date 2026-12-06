@@ -15,7 +15,7 @@ How to work a ticket:
 | T2 | Writes | T1 | done | |
 | T3 | TTL, settings, inspection | T1 | done | |
 | T4 | Demos | T1 | done | |
-| T5 | Integration tests | T2, T3, T4 | todo | |
+| T5 | Integration tests | T2, T3, T4 | done | |
 | T6 | Live view | T2, T3, T4 | todo | |
 
 ## What each ticket delivers
