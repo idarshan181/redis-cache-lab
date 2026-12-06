@@ -11,7 +11,7 @@ How to work a ticket:
 | # | Ticket | Blocked by | Status | Commit |
 |---|---|---|---|---|
 | T0 | Scaffold | none | done | |
-| T1 | Read path | T0 | todo | |
+| T1 | Read path | T0 | done | |
 | T2 | Writes | T1 | todo | |
 | T3 | TTL, settings, inspection | T1 | todo | |
 | T4 | Demos | T1 | todo | |
