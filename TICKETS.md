@@ -10,7 +10,7 @@ How to work a ticket:
 
 | # | Ticket | Blocked by | Status | Commit |
 |---|---|---|---|---|
-| T0 | Scaffold | none | todo | |
+| T0 | Scaffold | none | done | |
 | T1 | Read path | T0 | todo | |
 | T2 | Writes | T1 | todo | |
 | T3 | TTL, settings, inspection | T1 | todo | |

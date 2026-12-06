@@ -1,16 +1,20 @@
-.PHONY: up down test dev scan hooks
+.PHONY: up down test dev scan hooks logs
 
 up:
-	docker compose up -d --wait
+	docker compose up -d --build --wait
 
 down:
 	docker compose down -v
 
 test:
-	cd server {{TEST_CMD}}{{TEST_CMD}} uv run --extra test pytest
+	! grep -rnE '\.keys\(' server/app
+	cd server && uv run --extra test pytest
+
+logs:
+	docker compose logs -f app
 
 dev:
-	cd server {{DEV_CMD}}{{DEV_CMD}} uv run python -m app
+	cd server && uv run python -m app
 
 scan:
 	gitleaks detect --no-banner --redact

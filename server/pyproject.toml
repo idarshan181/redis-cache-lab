@@ -1,0 +1,21 @@
+[project]
+name = "redis-cache-lab"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["fastapi", "uvicorn", "redis", "asyncpg"]
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-asyncio", "httpx", "testcontainers[postgres,redis]"]
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["app"]
+
+[tool.setuptools.package-data]
+app = ["schema.sql"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"

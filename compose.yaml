@@ -16,11 +16,40 @@ services:
       timeout: 3s
       retries: 20
 
-  # Uncomment when the brief needs it.
-  # redis:
-  #   image: redis:7-alpine
-  #   ports:
-  #     - "${REDIS_PORT:-6308}:6379"
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6308}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8008 --reload
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@postgres:5432/${POSTGRES_DB:-app}
+      REDIS_URL: redis://redis:6379
+      VIZ_DIR: /srv/viz
+    ports:
+      - "127.0.0.1:8008:8008"
+    volumes:
+      - ./server/app:/srv/app
+      - ./viz:/srv/viz
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8008/healthz')"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
 
 volumes:
   pgdata:
