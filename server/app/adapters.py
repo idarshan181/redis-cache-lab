@@ -31,6 +31,9 @@ class PgProductStore:
         rows = await self._fetch("SELECT id, name, price, description FROM products ORDER BY id")
         return [Product(**r) for r in rows]
 
+    async def count(self) -> int:
+        return await self.pool.fetchval("SELECT count(*) FROM products")
+
     async def insert(self, name: str, price: Decimal, description: str) -> Product:
         row = await self._fetchrow(
             "INSERT INTO products (name, price, description) VALUES ($1, $2, $3) "

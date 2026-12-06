@@ -55,3 +55,23 @@ async def test_put_with_empty_body_is_400(client):
 async def test_put_and_delete_of_a_missing_id_are_404(client):
     assert (await client.put("/api/products/99", json={"name": "x"})).status_code == 404
     assert (await client.delete("/api/products/99")).status_code == 404
+
+
+@pytest.mark.parametrize("path,body", [("ttl", {"ttl": 0}), ("ttl", {"ttl": 86401}), ("ttl", {}),
+                                       ("cache-mode", {"mode": "nope"}), ("cache-mode", {})])
+async def test_invalid_settings_are_400(client, path, body):
+    assert (await client.post(f"/api/settings/{path}", json=body)).status_code == 400
+
+
+async def test_settings_inspect_clear_and_stats(client):
+    assert (await client.post("/api/settings/ttl", json={"ttl": 10})).status_code == 200
+    assert (await client.post("/api/settings/cache-mode", json={"mode": "write-through"})).status_code == 200
+    await client.get("/api/products")
+    cache = (await client.get("/api/cache")).json()
+    assert (cache["key_count"], cache["entries"][0]["ttl_seconds"], cache["misses"]) == (1, 10, 1)
+    stats = (await client.get("/api/stats")).json()
+    assert (stats["cache"]["ttl"], stats["cache"]["mode"], stats["database"]["records"]) == (10, "write-through", 1)
+    assert stats["requests"]["total"] >= 3
+    assert (await client.delete("/api/cache")).status_code == 200
+    assert (await client.get("/api/cache")).json()["key_count"] == 0
+    assert (await client.get("/api/stats")).json()["log"][0] == "CACHE CLEARED"

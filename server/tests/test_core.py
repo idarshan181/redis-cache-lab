@@ -75,3 +75,45 @@ async def test_update_and_delete_of_a_missing_id_report_not_found_and_leave_the_
     assert not (await pc.write(Update(99, "x", None))).found
     assert not (await pc.write(Delete(99))).found
     assert len(await cache.entries("cachelab:products:")) == 1
+
+
+async def test_ttl_expiry_gives_a_miss_after_exactly_ttl_seconds():
+    pc, _, _, clock = make(ttl=10)
+    assert (await pc.read()).cache_status == "miss"
+    clock.advance(9)
+    assert (await pc.read()).cache_status == "hit"
+    clock.advance(1)
+    assert (await pc.read()).cache_status == "miss"
+
+
+async def test_activity_log_keeps_the_newest_80_lines():
+    pc, _, _, _ = make()
+    for _ in range(100):
+        await pc.read()
+    lines = pc.snapshot()["log"]
+    assert len(lines) == 80
+    assert lines[0].endswith("CACHE HIT")
+    await pc.clear()
+    assert pc.snapshot()["log"][0] == "CACHE CLEARED"
+    assert len(pc.snapshot()["log"]) == 80
+
+
+async def test_counters_and_last_sql_follow_reads_and_writes():
+    pc, _, _, _ = make()
+    await pc.read()
+    await pc.read()
+    await pc.write(Update(1, "K2", None))
+    s = pc.snapshot()
+    assert (s["cache"]["hits"], s["cache"]["misses"]) == (1, 1)
+    assert (s["database"]["reads"], s["database"]["writes"]) == (1, 1)
+    assert s["database"]["last_sql"]
+
+
+async def test_clear_removes_cached_products_and_inspect_shows_them():
+    pc, _, _, _ = make(ttl=30)
+    await pc.read()
+    view = await pc.inspect()
+    assert view["key_count"] == 1
+    assert (view["entries"][0]["key"], view["entries"][0]["ttl_seconds"]) == (KEY, 30)
+    await pc.clear()
+    assert (await pc.inspect())["key_count"] == 0

@@ -39,6 +39,9 @@ class InMemoryProductStore:
             row.price = price if price is not None else row.price
         return row
 
+    async def count(self) -> int:
+        return len(self.rows)
+
     async def delete(self, id: int) -> bool:
         before = len(self.rows)
         self.rows = [r for r in self.rows if r.id != id]

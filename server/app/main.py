@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from redis.asyncio import Redis
 
 from app.adapters import PgProductStore, RedisCacheStore
-from app.core import Create, Delete, ProductCache, Update
+from app.core import Create, Delete, Mode, ProductCache, Update
 
 
 @asynccontextmanager
@@ -52,6 +52,22 @@ async def bad_request(request: Request, exc: RequestValidationError):
     return JSONResponse({"errors": errors}, status_code=400)
 
 
+class TtlBody(BaseModel):
+    ttl: int = Field(ge=1, le=86400)
+
+
+class ModeBody(BaseModel):
+    mode: Mode
+
+
+@app.middleware("http")
+async def count_api_requests(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        request.app.state.pc.count_request(response.status_code < 400)
+    return response
+
+
 @app.get("/healthz")
 async def healthz():
     return {"ok": True}
@@ -85,6 +101,41 @@ async def update_product(id: int, body: ProductPatch, request: Request):
 @app.delete("/api/products/{id}")
 async def delete_product(id: int, request: Request):
     return await write(request, Delete(id))
+
+
+@app.post("/api/settings/ttl")
+async def set_ttl(body: TtlBody, request: Request):
+    request.app.state.pc.configure(ttl=body.ttl)
+    return {"ttl": body.ttl}
+
+
+@app.post("/api/settings/cache-mode")
+async def set_mode(body: ModeBody, request: Request):
+    request.app.state.pc.configure(mode=body.mode)
+    return {"mode": body.mode.value}
+
+
+@app.get("/api/cache")
+async def get_cache(request: Request):
+    return await request.app.state.pc.inspect()
+
+
+@app.delete("/api/cache")
+async def clear_cache(request: Request):
+    await request.app.state.pc.clear()
+    return {"cleared": True}
+
+
+@app.get("/api/stats")
+async def get_stats(request: Request):
+    pc = request.app.state.pc
+    s = pc.snapshot()
+    view = await pc.inspect()
+    s["cache"]["keys"] = view["key_count"]
+    s["database"]["records"] = await pc.store.count()
+    s["connections"] = {"redis": True, "postgres": True}  # a failed call above would already be a 500
+    s["log"] = s["log"][:30]
+    return s
 
 
 # Mounted last so it never shadows /api or /healthz.

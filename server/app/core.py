@@ -87,6 +87,7 @@ class ProductStore(Protocol):
     async def insert(self, name: str, price: Decimal, description: str) -> Product: ...
     async def update(self, id: int, name: str | None, price: Decimal | None) -> Product | None: ...
     async def delete(self, id: int) -> bool: ...
+    async def count(self) -> int: ...
 
 
 class CacheStore(Protocol):
@@ -104,6 +105,8 @@ class ProductCache:
         self.ttl, self.mode, self.db_delay = ttl, mode, db_delay
         self.stale = False
         self.log: list[str] = []  # newest first
+        self.hits = self.misses = self.db_reads = self.db_writes = 0
+        self.requests = {"total": 0, "ok": 0, "failed": 0}
 
     def configure(self, ttl: int | None = None, mode: Mode | None = None) -> None:
         if ttl is not None:
@@ -115,13 +118,38 @@ class ProductCache:
         self.log.insert(0, line)
         del self.log[80:]
 
+    def count_request(self, ok: bool) -> None:
+        self.requests["total"] += 1
+        self.requests["ok" if ok else "failed"] += 1
+
+    def snapshot(self) -> dict:
+        return {
+            "requests": dict(self.requests),
+            "cache": {"hits": self.hits, "misses": self.misses, "ttl": self.ttl, "mode": self.mode.value},
+            "database": {"reads": self.db_reads, "writes": self.db_writes, "last_sql": self.store.last_sql},
+            "stale": self.stale,
+            "log": list(self.log),
+        }
+
+    async def inspect(self) -> dict:
+        entries = await self.cache.entries(PRODUCT_PREFIX)
+        return {"entries": [e.__dict__ for e in entries], "key_count": len(entries),
+                "memory": await self.cache.memory(), "hits": self.hits, "misses": self.misses}
+
+    async def clear(self) -> None:
+        for e in await self.cache.entries(PRODUCT_PREFIX):  # SCAN-based, never KEYS
+            await self.cache.delete(e.key)
+        self._log("CACHE CLEARED")
+
     async def read(self) -> ReadResult:
         started = time.perf_counter()
         raw = await self.cache.get(KEY)
         if raw is not None:
+            self.hits += 1
             self._log("GET /api/products → CACHE HIT" + (" (stale)" if self.stale else ""))
             data, source, status, path = json.loads(raw), "redis", "hit", HIT_PATH
         else:
+            self.misses += 1
             self._log("GET /api/products → CACHE MISS")
             data = await self._load()
             source, status, path = "postgres", "miss", MISS_PATH
@@ -129,6 +157,7 @@ class ProductCache:
         return ReadResult(data, source, status, path, self.stale and status == "hit", KEY, ms)
 
     async def _load(self) -> list[dict]:
+        self.db_reads += 1
         rows = [p.to_dict() for p in await self.store.find_all()]
         self._log(f"PostgreSQL queried → {len(rows)} records")
         await self.cache.set(KEY, json.dumps(rows), self.ttl)
@@ -146,6 +175,7 @@ class ProductCache:
                 product, found = None, await self.store.delete(change.id)
         if not found:
             return WriteResult(found=False)
+        self.db_writes += 1
         status = await self._sync_cache()
         self.stale = False
         return WriteResult(True, product.to_dict() if product else None, status, WRITE_PATH)
