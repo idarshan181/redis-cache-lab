@@ -12,7 +12,7 @@ from tests.fakes import Clock, InMemoryCacheStore, InMemoryProductStore
 async def client():
     clock = Clock()
     app.state.pc = ProductCache(InMemoryProductStore([Product(1, "Keyboard", Decimal("1200.00"))]),
-                                InMemoryCacheStore(clock), now=clock)
+                                InMemoryCacheStore(clock), now=clock, db_delay=0.01)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
         yield c
 
@@ -75,3 +75,16 @@ async def test_settings_inspect_clear_and_stats(client):
     assert (await client.delete("/api/cache")).status_code == 200
     assert (await client.get("/api/cache")).json()["key_count"] == 0
     assert (await client.get("/api/stats")).json()["log"][0] == "CACHE CLEARED"
+
+
+async def test_demo_endpoints(client):
+    r = (await client.post("/api/demo/stale-cache", json={})).json()
+    assert (r["postgres_product"]["price"], r["redis_cached_product"]["price"], r["stale"]) == (9999.0, 1200.0, True)
+    assert (await client.get("/api/products")).json()["stale"] is True
+    assert (await client.post("/api/demo/fix-stale-cache")).status_code == 200
+    assert (await client.get("/api/products")).json()["cache_status"] == "miss"
+    s = (await client.post("/api/demo/cache-stampede", json={"coalesce": True, "count": 5})).json()
+    assert (s["total_requests"], s["postgres_queries"], s["served_from_shared_fetch"]) == (5, 1, 4)
+    assert (await client.post("/api/demo/cache-stampede", json={"count": 0})).status_code == 400
+    assert (await client.post("/api/demo/cache-stampede", json={"count": 51})).status_code == 400
+    assert (await client.post("/api/demo/stale-cache", json={"product_id": 99})).status_code == 404

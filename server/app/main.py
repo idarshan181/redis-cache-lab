@@ -19,7 +19,7 @@ from app.core import Create, Delete, Mode, ProductCache, Update
 async def lifespan(app: FastAPI):
     store = await PgProductStore.connect(os.environ["DATABASE_URL"])
     redis = Redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
-    app.state.pc = ProductCache(store, RedisCacheStore(redis))
+    app.state.pc = ProductCache(store, RedisCacheStore(redis), db_delay=0.15)
     yield
     await store.pool.close()
     await redis.aclose()
@@ -58,6 +58,16 @@ class TtlBody(BaseModel):
 
 class ModeBody(BaseModel):
     mode: Mode
+
+
+class StaleBody(BaseModel):
+    product_id: int = 1
+    new_price: Decimal = Field(Decimal(9999), gt=0, max_digits=12, decimal_places=2)
+
+
+class StampedeBody(BaseModel):
+    coalesce: bool = False
+    count: int = Field(20, ge=1, le=50)
 
 
 @app.middleware("http")
@@ -136,6 +146,26 @@ async def get_stats(request: Request):
     s["connections"] = {"redis": True, "postgres": True}  # a failed call above would already be a 500
     s["log"] = s["log"][:30]
     return s
+
+
+@app.post("/api/demo/stale-cache")
+async def stale_cache(request: Request, body: StaleBody = StaleBody()):
+    r = await request.app.state.pc.simulate_stale(body.product_id, body.new_price)
+    if not r.found:
+        raise HTTPException(404, "product not found")
+    return {"postgres_product": r.postgres_product, "redis_cached_product": r.redis_cached_product, "stale": r.stale}
+
+
+@app.post("/api/demo/fix-stale-cache")
+async def fix_stale_cache(request: Request):
+    await request.app.state.pc.fix_stale()
+    return {"stale": False}
+
+
+@app.post("/api/demo/cache-stampede")
+async def cache_stampede(request: Request, body: StampedeBody = StampedeBody()):
+    r = await request.app.state.pc.stampede(body.count, body.coalesce)
+    return {**r.__dict__, "elapsed_ms": round(r.elapsed_ms, 1)}
 
 
 # Mounted last so it never shadows /api or /healthz.

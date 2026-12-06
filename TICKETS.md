@@ -14,7 +14,7 @@ How to work a ticket:
 | T1 | Read path | T0 | done | |
 | T2 | Writes | T1 | done | |
 | T3 | TTL, settings, inspection | T1 | done | |
-| T4 | Demos | T1 | todo | |
+| T4 | Demos | T1 | done | |
 | T5 | Integration tests | T2, T3, T4 | todo | |
 | T6 | Live view | T2, T3, T4 | todo | |
 

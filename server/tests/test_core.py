@@ -117,3 +117,39 @@ async def test_clear_removes_cached_products_and_inspect_shows_them():
     assert (view["entries"][0]["key"], view["entries"][0]["ttl_seconds"]) == (KEY, 30)
     await pc.clear()
     assert (await pc.inspect())["key_count"] == 0
+
+
+async def test_stale_demo_primes_a_cold_cache_then_serves_old_price_until_fixed():
+    pc, store, cache, _ = make()
+    assert await cache.entries("cachelab:products:") == []
+    s = await pc.simulate_stale(1, Decimal("9999"))
+    assert s.found and s.stale
+    assert s.postgres_product["price"] == 9999.0
+    assert s.redis_cached_product["price"] == 1200.0
+    r = await pc.read()
+    assert (r.cache_status, r.stale, r.data[0]["price"]) == ("hit", True, 1200.0)
+    await pc.fix_stale()
+    r = await pc.read()
+    assert (r.cache_status, r.stale, r.data[0]["price"]) == ("miss", False, 9999.0)
+
+
+async def test_stale_demo_on_a_missing_product_is_not_found():
+    pc, _, _, _ = make()
+    assert not (await pc.simulate_stale(99, Decimal("1"))).found
+
+
+async def test_stampede_without_coalescing_queries_once_per_request():
+    pc, store, _, _ = make(db_delay=0.15)
+    r = await pc.stampede(20, coalesce=False)
+    assert (r.total_requests, r.postgres_queries, r.served_from_shared_fetch) == (20, 20, 0)
+    assert store.reads == 20
+
+
+async def test_stampede_with_coalescing_queries_exactly_once():
+    pc, store, cache, _ = make(db_delay=0.15)
+    r = await pc.stampede(20, coalesce=True)
+    assert (r.total_requests, r.cache_misses, r.postgres_queries, r.served_from_shared_fetch) == (20, 20, 1, 19)
+    assert store.reads == 1
+    assert len(await cache.entries("cachelab:products:")) == 1
+    assert pc._inflight == {}
+    assert (await pc.read()).cache_status == "hit"

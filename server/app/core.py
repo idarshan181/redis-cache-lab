@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 from collections.abc import Callable
@@ -48,6 +49,24 @@ class ReadResult:
     stale: bool
     cache_key: str
     response_time_ms: float
+
+
+@dataclass
+class StaleResult:
+    found: bool
+    postgres_product: dict | None = None
+    redis_cached_product: dict | None = None
+    stale: bool = False
+
+
+@dataclass
+class StampedeResult:
+    coalesce: bool
+    total_requests: int
+    cache_misses: int
+    postgres_queries: int
+    served_from_shared_fetch: int
+    elapsed_ms: float
 
 
 @dataclass
@@ -104,6 +123,8 @@ class ProductCache:
         self.store, self.cache, self.now = store, cache, now
         self.ttl, self.mode, self.db_delay = ttl, mode, db_delay
         self.stale = False
+        self._delay = 0.0  # simulated DB latency, only while a stampede runs
+        self._inflight: dict[str, asyncio.Future] = {}
         self.log: list[str] = []  # newest first
         self.hits = self.misses = self.db_reads = self.db_writes = 0
         self.requests = {"total": 0, "ok": 0, "failed": 0}
@@ -142,7 +163,12 @@ class ProductCache:
         self._log("CACHE CLEARED")
 
     async def read(self) -> ReadResult:
+        return (await self._read(coalesce=False))[0]
+
+    async def _read(self, coalesce: bool) -> tuple[ReadResult, bool]:
+        """Returns the result and whether it was served from another request's in-flight load."""
         started = time.perf_counter()
+        shared = False
         raw = await self.cache.get(KEY)
         if raw is not None:
             self.hits += 1
@@ -151,13 +177,30 @@ class ProductCache:
         else:
             self.misses += 1
             self._log("GET /api/products → CACHE MISS")
-            data = await self._load()
+            data, shared = await self._load_coalesced() if coalesce else (await self._load(), False)
             source, status, path = "postgres", "miss", MISS_PATH
         ms = (time.perf_counter() - started) * 1000
-        return ReadResult(data, source, status, path, self.stale and status == "hit", KEY, ms)
+        return ReadResult(data, source, status, path, self.stale and status == "hit", KEY, ms), shared
+
+    async def _load_coalesced(self) -> tuple[list[dict], bool]:
+        if KEY in self._inflight:
+            return await self._inflight[KEY], True
+        fut = self._inflight[KEY] = asyncio.get_running_loop().create_future()
+        try:
+            data = await self._load()
+            fut.set_result(data)
+            return data, False
+        except BaseException as e:
+            fut.set_exception(e)
+            fut.exception()  # mark retrieved so a load nobody waits on does not warn
+            raise
+        finally:
+            del self._inflight[KEY]
 
     async def _load(self) -> list[dict]:
         self.db_reads += 1
+        if self._delay:
+            await asyncio.sleep(self._delay)
         rows = [p.to_dict() for p in await self.store.find_all()]
         self._log(f"PostgreSQL queried → {len(rows)} records")
         await self.cache.set(KEY, json.dumps(rows), self.ttl)
@@ -191,3 +234,37 @@ class ProductCache:
         await self.cache.delete(KEY)
         self._log("Redis DEL → products:all (invalidation)")
         return "invalidated"
+
+    async def simulate_stale(self, product_id: int, new_price: Decimal) -> StaleResult:
+        if not await self.cache.entries(PRODUCT_PREFIX):
+            await self.read()  # prime, so there is something to go stale
+        updated = await self.store.update(product_id, None, new_price)  # Postgres only
+        if updated is None:
+            return StaleResult(found=False)
+        self.db_writes += 1
+        self.stale = True
+        self._log(f"PostgreSQL updated (product {product_id} → {new_price}) without touching Redis")
+        cached = next((p for p in json.loads(await self.cache.get(KEY) or "[]") if p["id"] == product_id), None)
+        return StaleResult(True, updated.to_dict(), cached, True)
+
+    async def fix_stale(self) -> None:
+        await self.cache.delete(KEY)
+        self.stale = False
+        self._log("Redis DEL → products:all (stale cache fixed)")
+
+    async def stampede(self, count: int, coalesce: bool) -> StampedeResult:
+        await self.cache.delete(KEY)
+        self._log(f"Stampede: {count} concurrent reads, coalescing {'on' if coalesce else 'off'}")
+        reads_before, started = self.db_reads, time.perf_counter()
+        self._delay = self.db_delay
+        try:
+            results = await asyncio.gather(*(self._read(coalesce) for _ in range(count)))
+        finally:
+            self._delay = 0.0
+        return StampedeResult(
+            coalesce, count,
+            sum(r.cache_status == "miss" for r, _ in results),
+            self.db_reads - reads_before,
+            sum(shared for _, shared in results),
+            (time.perf_counter() - started) * 1000,
+        )
