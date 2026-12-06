@@ -86,6 +86,17 @@ async def test_ttl_expiry_gives_a_miss_after_exactly_ttl_seconds():
     assert (await pc.read()).cache_status == "miss"
 
 
+async def test_stale_flag_clears_once_ttl_expiry_reloads_fresh_data():
+    pc, _, _, clock = make(ttl=10)
+    await pc.simulate_stale(1, Decimal("9999"))
+    assert (await pc.read()).stale is True
+    clock.advance(10)
+    assert (await pc.read()).cache_status == "miss"  # fresh load from Postgres
+    r = await pc.read()
+    assert (r.cache_status, r.stale) == ("hit", False)
+    assert r.data[0]["price"] == 9999
+
+
 async def test_activity_log_keeps_the_newest_80_lines():
     pc, _, _, _ = make()
     for _ in range(100):

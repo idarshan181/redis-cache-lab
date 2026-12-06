@@ -204,6 +204,7 @@ class ProductCache:
         rows = [p.to_dict() for p in await self.store.find_all()]
         self._log(f"PostgreSQL queried → {len(rows)} records")
         await self.cache.set(KEY, json.dumps(rows), self.ttl)
+        self.stale = False  # the cache now matches Postgres again
         self._log(f"Redis SET → products:all (TTL {self.ttl}s)")
         return rows
 
