@@ -1,4 +1,5 @@
 import time
+from decimal import Decimal
 from pathlib import Path
 
 import asyncpg
@@ -22,9 +23,28 @@ class PgProductStore:
         self.last_sql = sql
         return await self.pool.fetch(sql, *args)
 
+    async def _fetchrow(self, sql: str, *args):
+        self.last_sql = sql
+        return await self.pool.fetchrow(sql, *args)
+
     async def find_all(self) -> list[Product]:
         rows = await self._fetch("SELECT id, name, price, description FROM products ORDER BY id")
         return [Product(**r) for r in rows]
+
+    async def insert(self, name: str, price: Decimal, description: str) -> Product:
+        row = await self._fetchrow(
+            "INSERT INTO products (name, price, description) VALUES ($1, $2, $3) "
+            "RETURNING id, name, price, description", name, price, description)
+        return Product(**row)
+
+    async def update(self, id: int, name: str | None, price: Decimal | None) -> Product | None:
+        row = await self._fetchrow(
+            "UPDATE products SET name = COALESCE($2, name), price = COALESCE($3, price) WHERE id = $1 "
+            "RETURNING id, name, price, description", id, name, price)
+        return Product(**row) if row else None
+
+    async def delete(self, id: int) -> bool:
+        return await self._fetchrow("DELETE FROM products WHERE id = $1 RETURNING id", id) is not None
 
 
 def _meta_key(key: str) -> str:

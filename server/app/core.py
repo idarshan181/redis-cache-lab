@@ -10,6 +10,7 @@ KEY = "cachelab:products:all"
 PREFIX = "cachelab:"
 PRODUCT_PREFIX = "cachelab:products:"
 HIT_PATH = ["client", "api", "redis", "api", "client"]
+WRITE_PATH = ["client", "api", "postgres", "api", "redis", "api", "client"]
 MISS_PATH = ["client", "api", "redis", "api", "postgres", "api", "redis", "api", "client"]
 
 
@@ -49,10 +50,43 @@ class ReadResult:
     response_time_ms: float
 
 
+@dataclass
+class Create:
+    name: str
+    price: Decimal
+    description: str = ""
+
+
+@dataclass
+class Update:
+    id: int
+    name: str | None = None
+    price: Decimal | None = None
+
+
+@dataclass
+class Delete:
+    id: int
+
+
+ProductChange = Create | Update | Delete
+
+
+@dataclass
+class WriteResult:
+    found: bool
+    product: dict | None = None
+    cache_status: str = ""
+    path: list[str] | None = None
+
+
 class ProductStore(Protocol):
     last_sql: str
 
     async def find_all(self) -> list[Product]: ...
+    async def insert(self, name: str, price: Decimal, description: str) -> Product: ...
+    async def update(self, id: int, name: str | None, price: Decimal | None) -> Product | None: ...
+    async def delete(self, id: int) -> bool: ...
 
 
 class CacheStore(Protocol):
@@ -100,3 +134,30 @@ class ProductCache:
         await self.cache.set(KEY, json.dumps(rows), self.ttl)
         self._log(f"Redis SET → products:all (TTL {self.ttl}s)")
         return rows
+
+    async def write(self, change: ProductChange) -> WriteResult:
+        match change:
+            case Create():
+                found, product = True, await self.store.insert(change.name, change.price, change.description)
+            case Update():
+                product = await self.store.update(change.id, change.name, change.price)
+                found = product is not None
+            case Delete():
+                product, found = None, await self.store.delete(change.id)
+        if not found:
+            return WriteResult(found=False)
+        status = await self._sync_cache()
+        self.stale = False
+        return WriteResult(True, product.to_dict() if product else None, status, WRITE_PATH)
+
+    async def _sync_cache(self) -> str:
+        if self.mode is Mode.WRITE_THROUGH:
+            try:
+                await self._load()  # re-reads Postgres and SETs
+                self._log("Redis SET → products:all (write-through)")
+                return "written-through"
+            except Exception as e:
+                self._log(f"Redis SET failed ({e}); falling back to DEL")
+        await self.cache.delete(KEY)
+        self._log("Redis DEL → products:all (invalidation)")
+        return "invalidated"

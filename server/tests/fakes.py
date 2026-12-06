@@ -27,12 +27,30 @@ class InMemoryProductStore:
         self.last_sql = "SELECT id, name, price, description FROM products ORDER BY id"
         return sorted(self.rows, key=lambda p: p.id)
 
+    async def insert(self, name: str, price: Decimal, description: str) -> Product:
+        row = Product(max((r.id for r in self.rows), default=0) + 1, name, price, description)
+        self.rows.append(row)
+        return row
+
+    async def update(self, id: int, name: str | None, price: Decimal | None) -> Product | None:
+        row = next((r for r in self.rows if r.id == id), None)
+        if row is not None:
+            row.name = name if name is not None else row.name
+            row.price = price if price is not None else row.price
+        return row
+
+    async def delete(self, id: int) -> bool:
+        before = len(self.rows)
+        self.rows = [r for r in self.rows if r.id != id]
+        return len(self.rows) < before
+
 
 class InMemoryCacheStore:
     def __init__(self, now):
         self.now = now
         self.values: dict[str, tuple[str, float]] = {}  # key -> (value, expires_at)
         self.meta: dict[str, dict[str, float]] = {}
+        self.fail_set = False
 
     def _live(self, key: str) -> str | None:
         item = self.values.get(key)
@@ -49,6 +67,8 @@ class InMemoryCacheStore:
         return value
 
     async def set(self, key: str, value: str, ttl: int) -> None:
+        if self.fail_set:
+            raise ConnectionError("redis down")
         self.values[key] = (value, self.now() + ttl)
         self.meta[key] = {"created_at": self.now(), "last_accessed_at": self.now()}
 

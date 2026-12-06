@@ -1,26 +1,57 @@
+from decimal import Decimal
+
 import httpx
+import pytest
 
+from app.core import Product, ProductCache
 from app.main import app
+from tests.fakes import Clock, InMemoryCacheStore, InMemoryProductStore
 
 
-async def test_healthz():
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
-        r = await c.get("/healthz")
-    assert r.status_code == 200
-
-
-async def test_get_products_reports_miss_then_hit():
-    from decimal import Decimal
-
-    from app.core import Product, ProductCache
-    from tests.fakes import Clock, InMemoryCacheStore, InMemoryProductStore
-
+@pytest.fixture
+async def client():
     clock = Clock()
     app.state.pc = ProductCache(InMemoryProductStore([Product(1, "Keyboard", Decimal("1200.00"))]),
                                 InMemoryCacheStore(clock), now=clock)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
-        first = (await c.get("/api/products")).json()
-        second = (await c.get("/api/products")).json()
+        yield c
+
+
+async def test_healthz(client):
+    assert (await client.get("/healthz")).status_code == 200
+
+
+async def test_get_products_reports_miss_then_hit(client):
+    first = (await client.get("/api/products")).json()
+    second = (await client.get("/api/products")).json()
     assert (first["source"], first["cache_status"]) == ("postgres", "miss")
     assert (second["source"], second["cache_status"]) == ("redis", "hit")
     assert second["data"][0]["name"] == "Keyboard"
+
+
+async def test_write_then_read_through_the_api(client):
+    r = await client.post("/api/products", json={"name": "Dock", "price": 99.5})
+    assert r.status_code == 201
+    assert r.json()["cache_status"] == "invalidated"
+    r = await client.put("/api/products/1", json={"price": 5})
+    assert r.status_code == 200
+    names = [p["name"] for p in (await client.get("/api/products")).json()["data"]]
+    assert names == ["Keyboard", "Dock"]
+    assert (await client.delete("/api/products/2")).status_code == 200
+
+
+@pytest.mark.parametrize("body", [{"name": "", "price": 1}, {"name": "x", "price": 0}, {"name": "x", "price": -3},
+                                  {"name": "x" * 256, "price": 1}, {"price": 1}])
+async def test_post_with_invalid_body_is_400_with_field_errors(client, body):
+    r = await client.post("/api/products", json=body)
+    assert r.status_code == 400
+    assert r.json()["errors"][0]["field"]
+
+
+async def test_put_with_empty_body_is_400(client):
+    assert (await client.put("/api/products/1", json={})).status_code == 400
+
+
+async def test_put_and_delete_of_a_missing_id_are_404(client):
+    assert (await client.put("/api/products/99", json={"name": "x"})).status_code == 404
+    assert (await client.delete("/api/products/99")).status_code == 404
