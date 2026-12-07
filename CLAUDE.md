@@ -4,7 +4,7 @@ This is a learning project. The goal is that Darshan understands the mechanism, 
 
 - Read docs/BRIEF.md and PLAN.md before changing code.
 - Follow the five steps in order: read the source, tests first, build the core, make it visible, break it.
-- The core algorithm in server/ is the part to learn. On "I implement" concepts, review and explain; do not write the core unless asked. On "Claude implements" concepts, write it, then explain every non-obvious line.
+- The core algorithm in server/ is the part to learn. PLAN.md "Who writes what" decides who writes it. When Claude writes it, explain every non-obvious line.
 - Put the core behind a small interface. Every external dependency (database, cache, clock, network) sits behind a seam with two adapters: the real one and an in-memory fake. Fast tests run on the fakes; integration tests use the real ones.
 - The visualiser in viz/ is scaffolding. Build it freely.
 - When a test fails, explain which rule of the algorithm was broken before proposing a fix.

@@ -7,6 +7,7 @@ down:
 	docker compose down -v
 
 test:
+	! grep -n '5432:' compose.yaml  # host port 5432 stays free
 	! grep -rnE '\.keys\(' server/app
 	cd server && uv run --extra test pytest
 
