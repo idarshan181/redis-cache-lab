@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Blocks staged files over 1 MB (videos, audio, renders). Override on purpose: git commit --no-verify
+set -euo pipefail
+limit=$((1024 * 1024))
+big=""
+while IFS= read -r -d '' f; do
+  size=$(git cat-file -s ":$f")
+  if [ "$size" -gt "$limit" ]; then big+="  $f ($((size / 1024)) KB)"$'\n'; fi
+done < <(git diff --cached --name-only --diff-filter=AM -z)
+if [ -n "$big" ]; then
+  printf 'Staged files over 1 MB (gitignore them, or commit with --no-verify):\n%s' "$big" >&2
+  exit 1
+fi

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redis Cache Lab</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' fill='%23fbfaf6' stroke='%232f7a5b' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="masthead">
+  <h1>Redis Cache Lab</h1>
+  <p class="tagline">Cache-aside · Write-through · Live PostgreSQL + Redis</p>
+  <nav class="toolbar" aria-label="Lab settings">
+    <div class="cluster" role="group" aria-labelledby="mode-caption">
+      <span class="caption" id="mode-caption">Cache mode</span>
+      <span class="segmented">
+        <button type="button" data-mode="cache-aside">Cache-aside</button><button type="button" data-mode="write-through">Write-through</button>
+      </span>
+    </div>
+    <div class="cluster" role="group" aria-labelledby="ttl-caption">
+      <span class="caption" id="ttl-caption">TTL</span>
+      <span class="segmented">
+        <button type="button" data-ttl="10">10 s</button><button type="button" data-ttl="30">30 s</button><button type="button" data-ttl="60">60 s</button><button type="button" id="ttl-other">Custom</button>
+      </span>
+      <input id="ttl-seconds" type="number" min="1" max="86400" value="120" aria-label="Custom TTL seconds" hidden>
+      <button type="button" id="ttl-apply" hidden>Set</button>
+    </div>
+    <div class="cluster" role="group" aria-labelledby="demo-caption">
+      <span class="caption" id="demo-caption">Advanced demos</span>
+      <button type="button" data-demo="stale">Stale cache</button><button type="button" data-demo="stampede">Cache stampede</button><button type="button" data-demo="lru">LRU eviction</button>
+    </div>
+    <p id="toast" role="status" aria-live="polite"></p>
+  </nav>
+
+  <section class="flow" aria-label="Request flow">
+    <div id="slip" class="slip is-idle" aria-live="polite">
+      <strong id="slip-num">#0</strong><span id="slip-call">No orders yet</span><span id="slip-clock"></span><em id="slip-state">waiting</em><span id="slip-took"></span>
+    </div>
+    <div class="track">
+      <strong id="runner" class="runner" aria-hidden="true" hidden></strong>
+      <div id="shortcut" class="shortcut" aria-hidden="true"><span>Hit express · API → Redis → back</span></div>
+      <ol class="stops">
+        <li class="stop" data-node="client"><i></i><strong>CLIENT</strong></li>
+        <li class="stop" data-node="api"><i></i><strong>API</strong></li>
+        <li class="stop" data-node="redis"><i></i><strong>REDIS</strong><small>the pass</small></li>
+        <li class="stop" data-node="postgres"><i></i><strong>POSTGRESQL</strong><small>the walk-in</small></li>
+      </ol>
+    </div>
+    <p id="narration">Idle. Press GET DATA to send the first order.</p>
+  </section>
+</header>
+
+<main class="board">
+  <article class="sheet" id="col-api" aria-labelledby="head-api">
+    <h2 class="sheet-title" id="head-api">Client / API <output id="api-state" class="chip">Idle</output></h2>
+    <div class="sheet-body">
+      <button type="button" class="lead-action" id="act-read">GET DATA</button>
+      <menu class="write-actions">
+        <li><button type="button" id="act-create">ADD RECORD</button></li>
+        <li><button type="button" id="act-change">UPDATE RECORD</button></li>
+        <li><button type="button" id="act-remove">DELETE RECORD</button></li>
+        <li><button type="button" id="act-flush" class="risky">RESET REDIS CACHE</button></li>
+      </menu>
+      <p id="stale-alert" class="alert-bar" role="alert" hidden><span>STALE CACHE DETECTED</span> <button type="button" id="act-repair">FIX</button></p>
+      <h3>Request information</h3>
+      <ul class="facts">
+        <li><span>Method</span><output id="last-method">-</output></li>
+        <li><span>Endpoint</span><output id="last-endpoint">-</output></li>
+        <li><span>Status</span><output id="last-status">-</output></li>
+        <li><span>Source</span><output><span id="last-source" class="tag">-</span></output></li>
+        <li><span>Latency</span><output id="last-latency">-</output></li>
+      </ul>
+      <h3>Request statistics</h3>
+      <ul class="tiles tiles-5">
+        <li><strong id="count-total">0</strong>Total</li>
+        <li><strong id="count-ok">0</strong>Success</li>
+        <li><strong id="count-failed">0</strong>Failed</li>
+        <li class="hit"><strong id="count-hits">0</strong>Cache hits</li>
+        <li class="miss"><strong id="count-misses">0</strong>Cache misses</li>
+      </ul>
+      <h3>Request history</h3>
+      <ul id="timeline" class="feed"></ul>
+    </div>
+  </article>
+
+  <article class="sheet redis" id="col-cache" aria-labelledby="head-cache">
+    <h2 class="sheet-title" id="head-cache">Redis cache <output class="chip" id="link-redis">connecting</output></h2>
+    <div class="sheet-body">
+      <div id="verdict" class="verdict">IDLE</div>
+      <p id="verdict-note" class="verdict-note">No request yet</p>
+      <ul class="tiles tiles-4">
+        <li><strong id="cache-keys">0</strong>Keys</li>
+        <li class="hit"><strong id="cache-hits">0</strong>Hits</li>
+        <li class="miss"><strong id="cache-misses">0</strong>Misses</li>
+        <li><strong id="cache-memory">-</strong>Memory (MB)</li>
+      </ul>
+      <div id="entries"><p id="entries-none" class="blank">No cached entries. A miss puts <code>products:all</code> here with its TTL.</p></div>
+    </div>
+  </article>
+
+  <article class="sheet postgres" id="col-db" aria-labelledby="head-db">
+    <h2 class="sheet-title" id="head-db">PostgreSQL <output class="chip" id="link-db">connecting</output></h2>
+    <div class="sheet-body">
+      <ul class="tiles tiles-3">
+        <li><strong id="db-records">0</strong>Records</li>
+        <li class="miss"><strong id="db-reads">0</strong>Reads</li>
+        <li><strong id="db-writes">0</strong>Writes</li>
+      </ul>
+      <div class="table-wrap"><table aria-labelledby="head-db">
+        <thead>
+          <tr>
+            <th scope="col">ID</th>
+            <th scope="col">Product</th>
+            <th scope="col" class="money">Price</th>
+            <th scope="col">Description</th>
+          </tr>
+        </thead>
+        <tbody id="product-body"></tbody>
+      </table></div>
+      <h3>Query log</h3>
+      <pre id="query-text">-</pre>
+    </div>
+  </article>
+</main>
+
+<aside id="demos" class="demos" aria-label="Advanced demos" hidden>
+  <article id="demo-stale" class="sheet" hidden>
+    <h2 class="sheet-title">Stale cache</h2>
+    <div class="sheet-body">
+      <p>Updates PostgreSQL without touching Redis, so the next GET serves old data.</p>
+      <button type="button" id="act-stale">Simulate stale cache</button>
+      <p id="stale-result" class="hint"></p>
+    </div>
+  </article>
+  <article id="demo-stampede" class="sheet" hidden>
+    <h2 class="sheet-title">Cache stampede</h2>
+    <div class="sheet-body">
+      <p>20 concurrent GETs on a cold cache.</p>
+      <div class="button-row"><button type="button" id="herd-raw">Without coalescing</button> <button type="button" id="herd-shared">With coalescing</button></div>
+      <div id="herd-results" class="herd-results"></div>
+    </div>
+  </article>
+  <article id="demo-lru" class="sheet" hidden>
+    <h2 class="sheet-title">LRU eviction <span class="tag sim">browser-only simulation</span></h2>
+    <div class="sheet-body">
+      <div class="button-row">
+        <label class="cap-field">Capacity <input id="lru-size" type="number" min="1" max="8" value="3"></label>
+        <button type="button" id="lru-fill">Insert sample keys</button>
+        <button type="button" id="lru-touch">Access key-b</button>
+      </div>
+      <div id="lru-slots" class="lru" aria-live="polite"></div>
+      <p id="lru-note" class="hint"></p>
+    </div>
+  </article>
+</aside>
+
+<dialog id="editor" aria-labelledby="editor-title">
+  <form method="dialog" id="editor-form" novalidate>
+    <h2 class="sheet-title" id="editor-title"></h2>
+    <label id="field-pick">Product <select id="in-product"></select></label>
+    <label id="field-name">Name <input id="in-name" maxlength="255"></label>
+    <label id="field-price">Price <input id="in-price" type="number" step="0.01" min="0.01"></label>
+    <label id="field-desc">Description <input id="in-desc"></label>
+    <p id="editor-hint" class="hint"></p>
+    <p id="editor-error" class="err" role="alert"></p>
+    <footer class="editor-buttons">
+      <button type="button" id="editor-sample">Prefill random sample</button>
+      <button type="button" id="editor-close">Cancel</button>
+      <button type="submit" class="lead-action" id="editor-save">Save</button>
+    </footer>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

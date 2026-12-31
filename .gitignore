@@ -1,0 +1,23 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+build/
+target/
+__pycache__/
+.venv/
+*.pyc
+.idea/
+.vscode/
+coverage/
+*.log
+.DS_Store
+*.egg-info/
+
+# Hyperframes local tool state (cache, preview, locks)
+.hyperframes/
+
+# Local-only artifacts, never pushed
+brag*/
+.impeccable/

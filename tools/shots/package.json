@@ -1,0 +1,8 @@
+{
+  "name": "redis-cache-lab-shots",
+  "private": true,
+  "description": "Screenshots of the visualiser for design review (make shots)",
+  "dependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}
